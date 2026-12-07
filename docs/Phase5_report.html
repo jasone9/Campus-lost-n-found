@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Campus Lost and Found - Phase 5</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; line-height: 1.45; color: #000; max-width: 7in; margin: 0 auto; padding: 0.5in; }
+  h1 { font-size: 20pt; page-break-before: always; }
+  h2 { font-size: 16pt; }
+  h3 { font-size: 14pt; }
+  h4 { font-size: 12pt; }
+  h5 { font-size: 11pt; }
+  img { max-width: 100%; border: 1px solid #999; }
+  pre { background: #f4f4f4; border: 1px solid #ccc; padding: 8px; font-family: "Courier New", monospace; font-size: 8.5pt; white-space: pre-wrap; word-wrap: break-word; page-break-inside: auto; }
+  code { font-family: "Courier New", monospace; font-size: 9.5pt; }
+  table { border-collapse: collapse; margin: 8px 0; width: 100%; }
+  th, td { border: 1px solid #666; padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: #e6e6e6; }
+  em { color: #333; }
+</style>
+</head>
+<body>
+<h1>Phase 5 - GUI Development</h1>
+<p>Campus Lost and Found is a web application that helps CSUB students and employees report lost belongings, find items that have been turned in, and request their return. It uses PHP to communicate with our MariaDB database. The application uses the same login page for regular users and staff, but the available features depend on the user&#39;s role.</p>
+<h2>Phase 5 Requirements Summary</h2>
+<p>The application supports two user groups: regular users who report and claim items, and staff who manage found items and review claims.</p>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Regular users</th>
+<th>Staff</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Create</td>
+<td>Create a regular account, report a lost item or submit a claim</td>
+<td>Log a found item or add a location</td>
+</tr>
+<tr>
+<td>Read</td>
+<td>View their profile, found items, own reports and claims</td>
+<td>View item records, pending claims and history</td>
+</tr>
+<tr>
+<td>Update</td>
+<td>Edit their profile or a lost report that is still marked lost</td>
+<td>Update an item or location and approve or deny claims</td>
+</tr>
+<tr>
+<td>Delete</td>
+<td>Delete their own account or lost report when foreign keys permit</td>
+<td>Delete items without claims or unused locations</td>
+</tr>
+</tbody></table>
+<ul>
+<li><strong>Login and access control:</strong> PHP verifies account details against the User table, starts a session and checks the account&#39;s role before allowing access to protected pages. Regular users can manage only their own profile, reports and claims.</li>
+<li><strong>Report generation:</strong> The staff report uses COUNT, SUM and GROUP BY to summarize items by category, status, month and location, and claims by staff member. It uses Chart.js for charts and FPDF to download a PDF.</li>
+<li><strong>Views:</strong> Regular users browse items through <code>unclaimed_items_view</code>. Staff use <code>item_details_view</code>, <code>pending_claims_view</code> and the Phase 5 <code>location_summary_view</code>.</li>
+<li><strong>Stored procedures:</strong> Staff pages and reports use <code>add_found_item</code>, <code>delete_item</code>, <code>update_item_status</code>, <code>item_stats</code> and the Phase 5 <code>review_claim</code> procedure. Login calls the new <code>login_user</code> procedure when it has been installed.</li>
+<li><strong>Triggers:</strong> Changes to Item automatically invoke <code>trg_item_after_insert</code>, <code>trg_item_after_update</code> or <code>trg_item_after_delete</code>. The new <code>trg_claim_before_update</code> checks whether a claim is verified by staff and whether an approved claim already exists for the item.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Database table</th>
+<th>How it is used</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>User</td>
+<td>Directly, for registration, authentication and profile management; also report and claim details</td>
+</tr>
+<tr>
+<td>Item</td>
+<td>Directly, for creating, viewing, updating and deleting reports and other items; indirectly, through views and procedures</td>
+</tr>
+<tr>
+<td>Claim</td>
+<td>Directly, for submitting claims and showing a user&#39;s claim status; indirectly, through claim review and the pending claims view</td>
+</tr>
+<tr>
+<td>Location</td>
+<td>Directly, through the My Claims query and staff location management; indirectly, through the found items and location summary views</td>
+</tr>
+<tr>
+<td>ItemHistory</td>
+<td>Directly, on the staff history page; indirectly, through triggers that record changes to Item</td>
+</tr>
+</tbody></table>
+<h2>5.1 - GUI Functionalities and User Groups</h2>
+<p>The application supports regular and staff accounts. Both use the same login form. New regular users can register, but registration does not create staff accounts. After login, the regular-user dashboard offers links to browse found items, report a lost item, view personal reports, track claims and manage their profile. Staff accounts are directed to a separate dashboard, with navigation to item management, claim review, reports and history. Staff-only controls are not available to regular users.</p>
+<h3>5.1.1 - User Capabilities</h3>
+<p>Regular users can create an account and update their own name, email address and password. They can delete their account when there are no related reports or claims preventing deletion. They can also search and filter found items by category, color or description. They can report a lost item, edit or delete their own lost reports, and submit proof of ownership when claiming a found item. They can also check whether their claims are pending, approved or denied.</p>
+<p>Staff are responsible for managing lost and found records. Their functions include logging found items with a drop-off location, updating item records, deleting eligible records, reviewing claims and generating reports. Staff can access reporter and claimant information that is not shown to regular users.</p>
+<h3>5.1.2 - Screenshots and Walkthrough</h3>
+<p>This section follows one typical visit for each user group. The screenshots were taken from the running application with the project&#39;s sample data. Both groups sign in on the same page, and the account&#39;s role decides which menu and pages appear.</p>
+<h4>Regular user (student or faculty)</h4>
+<p>A regular user reports lost items, looks for found items, and claims an item that belongs to them. A regular user can see and change only their own reports, claims and account.</p>
+<p><strong>Step 1. Create an account.</strong> A new user opens Register and enters a first name, last name, email address and password of at least eight characters. The browser checks the form before it is sent and shows a message under each field that needs attention, as in Figure 1. The server checks the same rules again, and it refuses an email address that is already registered. New accounts are always regular users. Staff accounts cannot be created from this page.</p>
+<p><img src="screenshots/r08-register-errors.png" alt="Figure 1. Registration form with validation messages"></p>
+<p><em>Figure 1. The registration form. Messages appear under each field that fails a check.</em></p>
+<p><strong>Step 2. Sign in.</strong> The user enters an email address and password. A wrong email or password shows an error message and the user stays on the login page. A link on the page leads to registration.</p>
+<p><img src="screenshots/r01-login.png" alt="Figure 2. Login page"></p>
+<p><em>Figure 2. The login page, shared by regular users and staff.</em></p>
+<p><strong>Step 3. Start from the home page.</strong> After signing in, the user sees five shortcuts: browse found items, report a lost item, view their own reports, view their claims, and manage their profile.</p>
+<p><img src="screenshots/r02-home.png" alt="Figure 3. Regular-user home page"></p>
+<p><em>Figure 3. The regular-user home page.</em></p>
+<p><strong>Step 4. Look for the lost item.</strong> The Found items page lists every item that staff are holding. The user can search by words in the description and narrow the list by category and color. Each card shows where the item is being kept. The page does not show who reported the item.</p>
+<p><img src="screenshots/r03-browse.png" alt="Figure 4. Browse found items"></p>
+<p><em>Figure 4. Found items, with search, category and color filters. A card shows &quot;My claim&quot; with its status when the user has already claimed that item.</em></p>
+<p><strong>Step 5. Claim the item.</strong> When the user finds a match, Claim item opens a form. The user must describe something that is not visible in the public listing, such as what is inside a wallet. The text is saved with the claim as proof, and staff compare it with the real item. A user can claim an item only once.</p>
+<p><img src="screenshots/r04-claim-form.png" alt="Figure 5. Claim form"></p>
+<p><em>Figure 5. The claim form. The proof of ownership is required.</em></p>
+<p><strong>Step 6. Follow the claim.</strong> My claims lists the user&#39;s claims with a status label: pending, approved or denied. Once a claim is approved, the page shows where to pick up the item. The table can be filtered and sorted by clicking a column heading.</p>
+<p><img src="screenshots/r05-my-claims.png" alt="Figure 6. My claims"></p>
+<p><em>Figure 6. The user&#39;s own claims and their review status.</em></p>
+<p><strong>Step 7. Report something lost.</strong> If the item has not been found yet, the user can report it with a description, category and color. The report is saved with the status lost and no location, and it shows up for staff.</p>
+<p><img src="screenshots/r06-report-lost.png" alt="Figure 7. Report a lost item"></p>
+<p><em>Figure 7. The lost item report form.</em></p>
+<p><strong>Step 8. Manage own reports.</strong> My reports lists the lost items the user has reported. While a report is still marked lost, the user can edit it or delete it. After staff change the status, the report is locked.</p>
+<p><img src="screenshots/r07-my-reports.png" alt="Figure 8. My reports"></p>
+<p><em>Figure 8. A user&#39;s own lost item reports, with Edit and Delete for reports that are still open.</em></p>
+<p><strong>Step 9. Update the profile.</strong> On My profile the user can change their name and email address, and set a new password. The current password is required for any change. Leaving the new password blank keeps the old one.</p>
+<p><img src="screenshots/r09-profile.png" alt="Figure 9. My profile"></p>
+<p><em>Figure 9. The profile page. A link at the bottom leads to account deletion.</em></p>
+<p><strong>Step 10. Delete the account.</strong> The user confirms with their password, and the browser asks one more time before the account is removed. An account that still has reports or claims cannot be deleted, because the database keeps those records linked to it. The page explains this when it happens.</p>
+<p><img src="screenshots/r10-delete-account.png" alt="Figure 10. Delete my account"></p>
+<p><em>Figure 10. Account deletion needs the current password.</em></p>
+<h4>Staff</h4>
+<p>Staff handle everything that comes in through the front desk: logging found items, deciding claims, and watching how the service is doing. Staff pages are closed to regular users.</p>
+<p><strong>Step 1. Check the dashboard.</strong> The staff home page shows how many claims are waiting, how many found items are held, how many approved items are waiting for pickup, and how many lost reports are open. Two short tables list the oldest pending claims and the found items that have been held the longest.</p>
+<p><img src="screenshots/s01-dashboard.png" alt="Figure 11. Staff dashboard"></p>
+<p><em>Figure 11. The staff dashboard.</em></p>
+<p><strong>Step 2. Log a found item.</strong> When someone hands in an item, staff enter its description, category and color and choose the drop-off location where it is being kept. The item is saved with the status found and today&#39;s date, with the staff member recorded as the person who logged it. The Items page then shows the new item with a confirmation message.</p>
+<p><img src="screenshots/s04-add-found-item.png" alt="Figure 12. Log a found item"></p>
+<p><em>Figure 12. The form for logging a found item.</em></p>
+<p><img src="screenshots/s04b-item-logged.png" alt="Figure 13. Item logged"></p>
+<p><em>Figure 13. The new item appears at the top of the found items, with a confirmation message.</em></p>
+<p><strong>Step 3. Review claims.</strong> The Claims page lists pending claims, oldest first, next to each claimant&#39;s proof. A yellow label marks an item that has more than one claim, so staff compare the proofs before deciding. Approving a claim marks the item as claimed and denies the other pending claims on it. Both buttons ask for confirmation first. Decided claims are listed below, and a denied claim can be deleted.</p>
+<p><img src="screenshots/s02-claims.png" alt="Figure 14. Review claims"></p>
+<p><em>Figure 14. Pending claims with Approve and Deny buttons.</em></p>
+<p><strong>Step 4. Manage items.</strong> The Items page lists every lost report and found item. Staff can search, filter by status or category, edit an item, mark a claimed item as returned after the owner collects it, and delete items that have no claims.</p>
+<p><img src="screenshots/s03-items.png" alt="Figure 15. All items"></p>
+<p><em>Figure 15. All items, with filters and Edit and Delete actions.</em></p>
+<p><strong>Step 5. Keep drop-off locations up to date.</strong> Staff can add, rename and delete locations. Each location shows how many items it holds, and a location with items cannot be deleted.</p>
+<p><img src="screenshots/s06-locations.png" alt="Figure 16. Drop-off locations"></p>
+<p><em>Figure 16. Drop-off locations with the number of items held at each one.</em></p>
+<p><strong>Step 6. Check the item history.</strong> Every time an item is added, changed or deleted, the database records it in the history table. Staff can read the log here, even for items that no longer exist, and filter it by item number.</p>
+<p><img src="screenshots/s05-history.png" alt="Figure 17. Item history"></p>
+<p><em>Figure 17. The audit trail written by the database triggers.</em></p>
+<p><strong>Step 7. Run a report.</strong> Staff choose a start and end date and run the activity report. It shows the number of items reported, how many have claims, the claim rate, the most reported category and the busiest drop-off location. Below that are tables and charts of items by category, status and month, items held at each location, and the claims each staff member has decided. The report can be printed, saved as a PDF from the print dialog, or downloaded as a PDF file.</p>
+<p><img src="screenshots/s07-report.png" alt="Figure 18. Activity report"></p>
+<p><em>Figure 18. The activity report for 1 September to 31 October 2026.</em></p>
+<h2>5.2 - GUI Programming</h2>
+<p>The application has three layers, and each one has its own section. The database layer is the code that runs inside MariaDB: views, stored procedures and triggers (5.2.1). The application layer is the PHP code that runs on the web server and connects each page to the database (5.2.2). The front-end layer is the HTML, CSS and JavaScript that runs in the visitor&#39;s browser (5.2.3).</p>
+<h3>5.2.1 - Database Layer Programming</h3>
+<p>The database layer is the code that runs inside MariaDB rather than in PHP. Campus Lost and Found keeps its most important rules here, so they hold no matter which page changes the data. The application uses the three views, four stored procedures and three triggers from Phase 4, plus one view, two procedures and one trigger added in Phase 5.</p>
+<h4>Phase 4 views</h4>
+<p><strong>unclaimed_items_view.</strong> Lists every item with status <code>found</code>, joined with its drop-off location and the number of days it has been waiting.</p>
+<ul>
+<li><em>Where it is used:</em> the Found items page (<code>user/browse.php</code>) reads it to show what students can claim, and the Claim item page (<code>user/claim.php</code>) uses it to confirm the item is still available. The staff dashboard (<code>staff/index.php</code>) sorts it by <code>DaysWaiting</code> to show the items held longest.</li>
+<li><em>User groups:</em> regular users and staff.</li>
+</ul>
+<p><strong>item_details_view.</strong> Joins each item with the name and email of the person who reported it and its location. It uses a LEFT JOIN on Location because lost items have no location.</p>
+<ul>
+<li><em>Where it is used:</em> the staff Items page (<code>staff/items.php</code>) lists and filters every item from this view, including the reporter&#39;s email, which only staff can see.</li>
+<li><em>User groups:</em> staff.</li>
+</ul>
+<p><strong>pending_claims_view.</strong> Lists every claim with status <code>pending</code>, joined with the claimant, the item and the proof of ownership.</p>
+<ul>
+<li><em>Where it is used:</em> the staff Claims page (<code>staff/claims.php</code>) shows it as the review queue, oldest first, and counts competing claims on the same item with a window function. The staff dashboard shows the five oldest entries and the total.</li>
+<li><em>User groups:</em> staff.</li>
+</ul>
+<h4>Phase 4 stored procedures</h4>
+<p><strong>add_found_item.</strong> Inserts a new item with status <code>found</code>, the supplied date and optional photo URL, the staff member who logged it and the location where it is held. The form supplies today&#39;s date and NULL for the photo URL.</p>
+<ul>
+<li><em>Where it is used:</em> called from the Log a found item page (<code>staff/add_item.php</code>).</li>
+<li><em>User groups:</em> staff.</li>
+</ul>
+<p><strong>update_item_status.</strong> Changes an item&#39;s status by its primary key.</p>
+<ul>
+<li><em>Where it is used:</em> called from the Change status form on the Edit item page (<code>staff/edit_item.php</code>). Staff use this procedure to mark a claimed item as returned. The page allows only two changes: lost to found and claimed to returned. Marking a lost item as found does not call the procedure. The page saves the new status and the drop-off location together in one prepared UPDATE, because a found item must have a location. Marking a claimed item as returned calls the procedure. Found to claimed happens only when a claim is approved, through <code>review_claim</code>. The application checks that the status change is allowed (see 5.2.2).</li>
+<li><em>User groups:</em> staff.</li>
+</ul>
+<p><strong>delete_item.</strong> Deletes an item by its primary key.</p>
+<ul>
+<li><em>Where it is used:</em> called from the Delete button on the staff Items page (<code>staff/delete_item.php</code>). The page first checks that the item has no claims, because the foreign keys use RESTRICT. Regular users delete their own lost reports with a DELETE statement limited to their own items (<code>user/delete_item.php</code>), not through this procedure. The delete trigger fires in both cases.</li>
+<li><em>User groups:</em> staff.</li>
+</ul>
+<p><strong>item_stats.</strong> Takes a start date and an end date and returns three result sets: the number of items reported, the number of those with claims and the claim rate; the most reported category; and the drop-off location that received the most items. It rejects missing dates and a start date after the end date.</p>
+<ul>
+<li><em>Where it is used:</em> <code>report_data()</code> in <code>reports/data.php</code> calls it with the dates the staff member chose. The Activity report page (<code>reports/index.php</code>) shows the three results in the summary cards and the line below them, and the PDF download (<code>reports/export.php</code>) prints the same numbers in its summary table.</li>
+<li><em>User groups:</em> staff.</li>
+</ul>
+<h4>Phase 4 triggers</h4>
+<p><strong>trg_item_after_insert, trg_item_after_update, trg_item_after_delete.</strong> Write a row to <code>ItemHistory</code> whenever an item is added, changed or deleted, giving staff an audit trail.</p>
+<ul>
+<li><em>Where they are used:</em> the application never writes to <code>ItemHistory</code> itself. The triggers fire from every page that changes items: reporting, editing and deleting a lost item (regular users), and logging, editing, changing the status of and deleting items (staff). Approving a claim also fires the update trigger, because <code>review_claim</code> marks the item as claimed. The Item history page (<code>staff/history.php</code>) displays the log and can filter it by item.</li>
+<li><em>User groups:</em> staff view the history; both groups&#39; actions are logged.</li>
+</ul>
+<h4>New in Phase 5</h4>
+<p>The Phase 5 objects are in <code>sql/phase5_staff.sql</code> and <code>sql/phase5_login.sql</code>. The complete local database setup script also includes them.</p>
+<h5>location_summary_view</h5>
+<p>For each drop-off location, this view counts how many items are held there (<code>found</code>), how many are approved and waiting for pickup (<code>claimed</code>) and how many items have been assigned to it in total. It uses a LEFT JOIN so that locations with no items still appear with zeros.</p>
+<ul>
+<li><em>Where it is used:</em> the Locations page (<code>staff/locations.php</code>) shows these counts, and only offers to delete a location when its total is zero.</li>
+<li><em>User groups:</em> staff.</li>
+</ul>
+<pre><code class="language-sql">CREATE OR REPLACE VIEW location_summary_view AS
+SELECT l.LocationID, l.Building, l.RoomOrArea,
+       COUNT(i.ItemID) AS TotalItems,
+       COALESCE(SUM(i.Status = &#39;found&#39;), 0) AS ItemsHeld,
+       COALESCE(SUM(i.Status = &#39;claimed&#39;), 0) AS AwaitingPickup
+FROM Location l
+LEFT JOIN Item i ON i.LocationID = l.LocationID
+GROUP BY l.LocationID, l.Building, l.RoomOrArea;
+</code></pre>
+<h5>review_claim</h5>
+<p>Approving a claim changes three things: the claim itself, the item&#39;s status, and every other pending claim on the same item. <code>review_claim</code> makes all three changes in one transaction, so a failure partway through leaves the database unchanged. Before making any change, it checks that the reviewer is a staff member, that the claim is still pending, that staff are not reviewing their own claim, and that the item is still <code>found</code> for approval. It locks the item before the claim, and prevents staff from approving competing claims when they have a pending claim on the same item. If any check fails, it raises an error with <code>SIGNAL SQLSTATE &#39;45000&#39;</code>. The application shows that message to the user.</p>
+<ul>
+<li><em>Where it is used:</em> the Approve and Deny buttons on the staff Claims page (<code>staff/claims.php</code>).</li>
+<li><em>User groups:</em> staff. Regular users see the result on their My claims page.</li>
+</ul>
+<pre><code class="language-sql">DELIMITER //
+CREATE OR REPLACE PROCEDURE review_claim(
+    IN p_claim_id INT,
+    IN p_staff_id INT,
+    IN p_decision VARCHAR(10)
+)
+BEGIN
+    DECLARE v_item_id INT DEFAULT NULL;
+    DECLARE v_claimant INT DEFAULT NULL;
+    DECLARE v_claim_status VARCHAR(10) DEFAULT NULL;
+    DECLARE v_item_status VARCHAR(10) DEFAULT NULL;
+    DECLARE v_role VARCHAR(10) DEFAULT NULL;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    IF p_decision IS NULL OR p_decision NOT IN (&#39;approved&#39;, &#39;denied&#39;) THEN
+        SIGNAL SQLSTATE &#39;45000&#39; SET MESSAGE_TEXT = &#39;Decision must be approved or denied.&#39;;
+    END IF;
+
+    START TRANSACTION;
+
+    SELECT Role INTO v_role FROM `User` WHERE UserID = p_staff_id;
+    IF v_role IS NULL OR v_role &lt;&gt; &#39;staff&#39; THEN
+        SIGNAL SQLSTATE &#39;45000&#39; SET MESSAGE_TEXT = &#39;Only staff can review claims.&#39;;
+    END IF;
+
+    SELECT ItemID INTO v_item_id FROM Claim WHERE ClaimID = p_claim_id;
+    IF v_item_id IS NULL THEN
+        SIGNAL SQLSTATE &#39;45000&#39; SET MESSAGE_TEXT = &#39;Claim not found.&#39;;
+    END IF;
+
+    -- Lock the item first, as the regular-user claim form does.
+    SELECT Status INTO v_item_status FROM Item WHERE ItemID = v_item_id FOR UPDATE;
+    SELECT UserID, Status INTO v_claimant, v_claim_status
+    FROM Claim WHERE ClaimID = p_claim_id AND ItemID = v_item_id FOR UPDATE;
+    IF v_claim_status IS NULL OR v_claim_status &lt;&gt; &#39;pending&#39; THEN
+        SIGNAL SQLSTATE &#39;45000&#39; SET MESSAGE_TEXT = &#39;This claim has already been reviewed.&#39;;
+    END IF;
+    IF v_claimant = p_staff_id THEN
+        SIGNAL SQLSTATE &#39;45000&#39; SET MESSAGE_TEXT = &#39;You cannot review your own claim.&#39;;
+    END IF;
+
+    IF p_decision = &#39;approved&#39; AND (v_item_status IS NULL OR v_item_status &lt;&gt; &#39;found&#39;) THEN
+        SIGNAL SQLSTATE &#39;45000&#39; SET MESSAGE_TEXT = &#39;Only items with status found can be approved.&#39;;
+    END IF;
+    IF p_decision = &#39;approved&#39; AND EXISTS (
+        SELECT 1 FROM Claim WHERE ItemID = v_item_id
+          AND UserID = p_staff_id AND Status = &#39;pending&#39;
+    ) THEN
+        SIGNAL SQLSTATE &#39;45000&#39; SET MESSAGE_TEXT = &#39;Another staff member must review this item because you have a pending claim.&#39;;
+    END IF;
+
+    UPDATE Claim
+    SET Status = p_decision, VerifiedBy = p_staff_id, VerifiedDate = CURDATE()
+    WHERE ClaimID = p_claim_id;
+
+    IF p_decision = &#39;approved&#39; THEN
+        -- Fires trg_item_after_update, which logs the change in ItemHistory.
+        UPDATE Item SET Status = &#39;claimed&#39; WHERE ItemID = v_item_id;
+
+        UPDATE Claim
+        SET Status = &#39;denied&#39;, VerifiedBy = p_staff_id, VerifiedDate = CURDATE()
+        WHERE ItemID = v_item_id AND Status = &#39;pending&#39;;
+    END IF;
+
+    COMMIT;
+END//
+DELIMITER ;
+</code></pre>
+<p>The application calls it with:</p>
+<pre><code class="language-sql">CALL review_claim(?, ?, ?);   -- claim ID, logged-in staff UserID, &#39;approved&#39; or &#39;denied&#39;
+</code></pre>
+<h5>trg_claim_before_update</h5>
+<p>In Phase 3, two business rules could not be enforced with CHECK constraints because they depend on other rows: only staff can verify a claim, and an item can have only one approved claim. This trigger enforces both before any update to <code>Claim</code> is saved, so the rules hold even if a claim is changed outside <code>review_claim</code>.</p>
+<ul>
+<li><em>Where it is used:</em> it fires automatically whenever <code>review_claim</code> updates a claim.</li>
+<li><em>User groups:</em> staff.</li>
+</ul>
+<pre><code class="language-sql">DELIMITER //
+CREATE OR REPLACE TRIGGER trg_claim_before_update
+BEFORE UPDATE ON Claim
+FOR EACH ROW
+BEGIN
+    IF NEW.VerifiedBy IS NOT NULL
+       AND (SELECT Role FROM `User` WHERE UserID = NEW.VerifiedBy) &lt;&gt; &#39;staff&#39; THEN
+        SIGNAL SQLSTATE &#39;45000&#39; SET MESSAGE_TEXT = &#39;Only staff can verify claims.&#39;;
+    END IF;
+
+    IF NEW.Status = &#39;approved&#39; AND OLD.Status &lt;&gt; &#39;approved&#39;
+       AND EXISTS (SELECT 1 FROM Claim
+                   WHERE ItemID = NEW.ItemID AND Status = &#39;approved&#39;
+                     AND ClaimID &lt;&gt; NEW.ClaimID) THEN
+        SIGNAL SQLSTATE &#39;45000&#39; SET MESSAGE_TEXT = &#39;This item already has an approved claim.&#39;;
+    END IF;
+END//
+DELIMITER ;
+</code></pre>
+<h5>login_user</h5>
+<p>This procedure checks the supplied email and password against the User table using SHA-256. It returns the UserID and role only for a matching account. The login page (<code>login.php</code>) calls it through a prepared <code>CALL</code> statement and starts a session when a row comes back. If the procedure has not been installed on a database, the page falls back to an equivalent query so that login still works. It serves both regular and staff accounts.</p>
+<pre><code class="language-sql">DELIMITER //
+CREATE OR REPLACE PROCEDURE login_user(
+    IN p_email VARCHAR(100),
+    IN p_password VARCHAR(1024)
+)
+BEGIN
+    SELECT UserID, Role
+    FROM `User`
+    WHERE Email = p_email AND Password = SHA2(p_password, 256);
+END//
+DELIMITER ;
+</code></pre>
+<h4>Tables used by the staff side</h4>
+<table>
+<thead>
+<tr>
+<th>Table</th>
+<th>How the staff pages use it</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>User</code></td>
+<td><code>review_claim</code> checks the reviewer&#39;s role; claimant and reporter names come from joins and views</td>
+</tr>
+<tr>
+<td><code>Location</code></td>
+<td>Directly, through the Locations page (create, update, delete) and the location drop-downs; indirectly through <code>location_summary_view</code></td>
+</tr>
+<tr>
+<td><code>Item</code></td>
+<td>Through <code>item_details_view</code>, <code>add_found_item</code>, <code>update_item_status</code>, <code>delete_item</code> and direct updates of item details</td>
+</tr>
+<tr>
+<td><code>Claim</code></td>
+<td>Through <code>pending_claims_view</code> and <code>review_claim</code>; directly, to list reviewed claims and delete denied ones</td>
+</tr>
+<tr>
+<td><code>ItemHistory</code></td>
+<td>Read on the Item history page; written only by the Phase 4 triggers</td>
+</tr>
+</tbody></table>
+<h3>5.2.2 - Application Layer Programming</h3>
+<p>The application layer uses PHP and PDO to pass data between the browser and MariaDB. Prepared statements are used for SQL queries that receive user input. Database credentials are stored separately in a local configuration file and are not committed to GitHub.</p>
+<h4>Database connection</h4>
+<p>The shared <code>db()</code> function in <code>includes/db.php</code> returns a PDO connection. All pages can use this connection rather than opening separate connections.</p>
+<pre><code class="language-php">$config = app_config();
+$dsn = &#39;mysql:host=&#39; . $config[&#39;host&#39;] . &#39;;port=&#39; . $config[&#39;port&#39;]
+    . &#39;;dbname=&#39; . $config[&#39;database&#39;] . &#39;;charset=utf8mb4&#39;;
+$connection = new PDO($dsn, $config[&#39;username&#39;], $config[&#39;password&#39;], [
+    PDO::ATTR_ERRMODE =&gt; PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE =&gt; PDO::FETCH_ASSOC,
+    PDO::ATTR_EMULATE_PREPARES =&gt; false,
+]);
+</code></pre>
+<h4>Login and role-based authorization</h4>
+<p>In <code>login.php</code>, PHP calls the Phase 5 <code>login_user</code> stored procedure when it is available. The procedure compares the supplied credentials using SHA-256 and returns the matching UserID and role. If the procedure is not installed, PHP uses a prepared SELECT and verifies the password against the stored hash. After successful authentication, PHP regenerates the session ID and stores the UserID.</p>
+<pre><code class="language-php">try {
+    $rows = call_procedure(&#39;login_user&#39;, [$email, $password]);
+    $account = $rows[0] ?? null;
+} catch (PDOException $ex) {
+    if ((int)($ex-&gt;errorInfo[1] ?? 0) !== 1305) throw $ex;
+    $stmt = db()-&gt;prepare(&#39;SELECT UserID, Password, Role FROM `User` WHERE Email = ?&#39;);
+    $stmt-&gt;execute([$email]);
+    $account = $stmt-&gt;fetch();
+    if (!$account || !password_matches($account[&#39;Password&#39;], $password)) {
+        $account = null;
+    }
+}
+if ($account) {
+    session_regenerate_id(true);
+    $_SESSION = [&#39;user_id&#39; =&gt; (int)$account[&#39;UserID&#39;]];
+    redirect(&#39;index.php&#39;);
+}
+</code></pre>
+<p>The following functions in <code>includes/auth.php</code> enforce permissions on the server. A regular user who tries to access a staff-only page receives a 403 response.</p>
+<pre><code class="language-php">function require_role(string $role): array {
+    $user = require_login();
+    if ($user[&#39;Role&#39;] !== $role) {
+        http_response_code(403);
+        exit(&#39;You do not have permission to access this page.&#39;);
+    }
+    return $user;
+}
+function require_staff(): array {
+    return require_role(&#39;staff&#39;);
+}
+function require_regular(): array {
+    return require_role(&#39;regular&#39;);
+}
+</code></pre>
+<h4>Data flow from a form to the database</h4>
+<p>When a regular user reports a lost item, the form sends its values to <code>user/report.php</code> using POST. PHP checks the session and form token, validates the description, category and color, then inserts the record. The reporter&#39;s ID comes from the logged-in account, not from a form field. The location is NULL because the item is lost. Once saved, the user is redirected to My Reports.</p>
+<pre><code class="language-php">require_post();
+$description = field($_POST, &#39;description&#39;, 255);
+$category = field($_POST, &#39;category&#39;, 30);
+$color = field($_POST, &#39;color&#39;, 20);
+$stmt = db()-&gt;prepare(&quot;INSERT INTO Item
+    (Description, Category, Color, Status, DateReported, ReportedBy, LocationID)
+    VALUES (?, ?, ?, &#39;lost&#39;, CURDATE(), ?, NULL)&quot;);
+$stmt-&gt;execute([$description, $category, $color, $user[&#39;UserID&#39;]]);
+flash(&#39;Lost item reported.&#39;);
+redirect(&#39;user/my_items.php&#39;);
+</code></pre>
+<p>The INSERT trigger records the operation in ItemHistory automatically.</p>
+<h4>Executing queries and displaying results</h4>
+<p>The My Reports page (<code>user/my_items.php</code>) retrieves only items reported by the logged-in user. The query results are stored in an array and displayed in an HTML table. The <code>e()</code> function escapes database values before displaying them.</p>
+<pre><code class="language-php">$user = require_regular();
+$stmt = db()-&gt;prepare(&#39;SELECT ItemID, Description, Category, Color, Status, DateReported
+                       FROM Item WHERE ReportedBy = ? ORDER BY DateReported DESC, ItemID DESC&#39;);
+$stmt-&gt;execute([$user[&#39;UserID&#39;]]);
+$items = $stmt-&gt;fetchAll();
+</code></pre>
+<pre><code class="language-php">&lt;?php foreach ($items as $item): ?&gt;
+&lt;tr&gt;
+    &lt;td&gt;&lt;?= e($item[&#39;Description&#39;]) ?&gt;&lt;/td&gt;
+    &lt;td&gt;&lt;?= e($item[&#39;Category&#39;]) ?&gt;&lt;/td&gt;
+    &lt;td&gt;&lt;?= e($item[&#39;Color&#39;]) ?&gt;&lt;/td&gt;
+    &lt;td&gt;&lt;?= e($item[&#39;DateReported&#39;]) ?&gt;&lt;/td&gt;
+    &lt;td&gt;&lt;?= e($item[&#39;Status&#39;]) ?&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;?php endforeach; ?&gt;
+</code></pre>
+<p>The browse page also retrieves data through the Phase 4 <code>unclaimed_items_view</code>, with filters for description, category and color. The query joins claims using the current user&#39;s ID so other users&#39; claim information is not displayed.</p>
+<h4>Enforcing ownership and item status</h4>
+<p>PHP must enforce application-specific permissions in addition to database constraints. The delete query in <code>user/delete_item.php</code> checks the item ID, reporter ID and status. A user cannot delete another person&#39;s report by changing an item ID in a request. The same ownership and status checks are used when editing a lost report. MariaDB&#39;s foreign key restrictions also prevent the deletion of items that have related claims.</p>
+<pre><code class="language-php">$stmt = db()-&gt;prepare(&quot;DELETE FROM Item WHERE ItemID = ? AND ReportedBy = ? AND Status = &#39;lost&#39;&quot;);
+$stmt-&gt;execute([$id, $user[&#39;UserID&#39;]]);
+</code></pre>
+<p>When a user submits a claim, PHP locks the item record inside a transaction and verifies that it is still marked found. It then inserts a pending claim. The database&#39;s unique constraint on UserID and ItemID prevents duplicate claims.</p>
+<pre><code class="language-php">$connection-&gt;beginTransaction();
+$stmt = $connection-&gt;prepare(&#39;SELECT Status FROM Item WHERE ItemID = ? FOR UPDATE&#39;);
+$stmt-&gt;execute([$id]);
+if ($stmt-&gt;fetchColumn() !== &#39;found&#39;) {
+    throw new InvalidArgumentException(&#39;This item is no longer available to claim.&#39;);
+}
+$stmt = $connection-&gt;prepare(&quot;INSERT INTO Claim
+    (UserID, ItemID, ClaimDate, Status, ProofDetails)
+    VALUES (?, ?, CURDATE(), &#39;pending&#39;, ?)&quot;);
+$stmt-&gt;execute([$user[&#39;UserID&#39;], $id, $proof]);
+$connection-&gt;commit();
+</code></pre>
+<p>If an error occurs, PHP rolls back the transaction. The regular-user application does not approve claims; staff review claims through the review_claim procedure.</p>
+<h4>Registration and profile management</h4>
+<p>The registration page creates only regular accounts. The role is fixed in the SQL statement rather than entered by the person registering. Passwords are stored using the same SHA-256 format as the existing database accounts.</p>
+<pre><code class="language-php">$stmt = db()-&gt;prepare(&quot;INSERT INTO `User` (FirstName, LastName, Email, Password, Role) VALUES (?, ?, ?, ?, &#39;regular&#39;)&quot;);
+$stmt-&gt;execute([$first, $last, $email, hash(&#39;sha256&#39;, $password)]);
+</code></pre>
+<p>The profile and account deletion pages both use <code>require_regular()</code> and verify the user&#39;s current password. They take the account ID from the logged-in session. The profile update uses a transaction and changes only the current regular user&#39;s record. An empty new password preserves the existing password hash.</p>
+<pre><code class="language-php">$password = $new_password === &#39;&#39; ? $stored : hash(&#39;sha256&#39;, $new_password);
+$stmt = $connection-&gt;prepare(&quot;UPDATE `User` SET FirstName = ?, LastName = ?, Email = ?, Password = ?
+    WHERE UserID = ? AND Role = &#39;regular&#39;&quot;);
+$stmt-&gt;execute([$first, $last, $email, $password, $user[&#39;UserID&#39;]]);
+$connection-&gt;commit();
+</code></pre>
+<p>A regular user can delete their own account after confirming their password. MariaDB&#39;s foreign keys prevent deletion while related reports or claims exist. PHP displays an explanation when a deletion is rejected instead of deleting the related records. On success, PHP clears the session and redirects to the login page.</p>
+<pre><code class="language-php">$stmt = $connection-&gt;prepare(&quot;DELETE FROM `User` WHERE UserID = ? AND Role = &#39;regular&#39;&quot;);
+$stmt-&gt;execute([$user[&#39;UserID&#39;]]);
+if ($stmt-&gt;rowCount() !== 1) {
+    throw new InvalidArgumentException(&#39;Unable to delete this account.&#39;);
+}
+$connection-&gt;commit();
+$_SESSION = [];
+session_regenerate_id(true);
+flash(&#39;Your account has been deleted.&#39;);
+redirect(&#39;login.php&#39;);
+</code></pre>
+<h4>Calling stored procedures</h4>
+<p>The helper in <code>includes/procedures.php</code> allows staff pages to execute a stored procedure with bound arguments. It reads the first result set, clears remaining result sets and closes the cursor before another query runs.</p>
+<pre><code class="language-php">$placeholders = implode(&#39;, &#39;, array_fill(0, count($args), &#39;?&#39;));
+$stmt = db()-&gt;prepare(&quot;CALL `$name`($placeholders)&quot;);
+$stmt-&gt;execute(array_values($args));
+$rows = $stmt-&gt;columnCount() &gt; 0 ? $stmt-&gt;fetchAll() : [];
+while ($stmt-&gt;nextRowset()) {
+}
+$stmt-&gt;closeCursor();
+return $rows;
+</code></pre>
+<p>The found item form in <code>staff/add_item.php</code> validates the item&#39;s description, category, color and location. The Phase 4 procedure expects seven arguments, including the date and optional photo URL. The corrected call supplies today&#39;s date and NULL for the optional photo.</p>
+<pre><code class="language-php">call_procedure(&#39;add_found_item&#39;, [$description, $category, $color, date(&#39;Y-m-d&#39;), null, $user[&#39;UserID&#39;], $location_id]);
+</code></pre>
+<p>The claim review page in <code>staff/claims.php</code> first checks for a staff account. When the Approve or Deny form is submitted, PHP converts the action into a decision and calls the Phase 5 <code>review_claim</code> procedure. The procedure handles the transaction and checks whether the claim can be approved. The trigger adds a check against multiple approved claims. The item history trigger records changes to the item&#39;s status.</p>
+<pre><code class="language-php">if ($action === &#39;approve&#39; || $action === &#39;deny&#39;) {
+    $decision = $action === &#39;approve&#39; ? &#39;approved&#39; : &#39;denied&#39;;
+    call_procedure(&#39;review_claim&#39;, [$claim_id, $user[&#39;UserID&#39;], $decision]);
+    flash($decision === &#39;approved&#39;
+        ? &#39;Claim approved. The item is marked claimed and other pending claims were denied.&#39;
+        : &#39;Claim denied.&#39;);
+}
+</code></pre>
+<h4>Staff item status changes</h4>
+<p>Staff can change a lost item to found only after choosing a valid drop-off location. The status and location are saved together. A claimed item can be marked returned through the Phase 4 <code>update_item_status</code> procedure.</p>
+<pre><code class="language-php">$stmt = db()-&gt;prepare(&quot;UPDATE Item SET Status = &#39;found&#39;, LocationID = ? WHERE ItemID = ? AND Status = &#39;lost&#39;&quot;);
+$stmt-&gt;execute([$location_id, $id]);
+if ($stmt-&gt;rowCount() !== 1) throw new InvalidArgumentException(&#39;The item status has already changed.&#39;);
+</code></pre>
+<h4>Report generation</h4>
+<p>The report queries are shared between the web page and PDF export in <code>reports/data.php</code>. PHP passes the date range to the <code>item_stats</code> procedure, reads its three result sets and runs additional aggregate queries. The data is displayed in HTML tables and charts on the report page, and the PDF export uses the same queries through FPDF.</p>
+<pre><code class="language-php">$stmt = db()-&gt;prepare(&#39;CALL item_stats(?, ?)&#39;);
+$stmt-&gt;execute($range);
+$sets = [];
+do {
+    if ($stmt-&gt;columnCount() &gt; 0) {
+        $sets[] = $stmt-&gt;fetchAll();
+    }
+} while ($stmt-&gt;nextRowset());
+$stmt-&gt;closeCursor();
+</code></pre>
+<p>The following grouped query counts items by current status within the selected date range.</p>
+<pre><code class="language-sql">SELECT Status, COUNT(*) AS Total
+FROM Item
+WHERE DateReported BETWEEN ? AND ?
+GROUP BY Status
+ORDER BY FIELD(Status, &#39;lost&#39;, &#39;found&#39;, &#39;claimed&#39;, &#39;returned&#39;)
+</code></pre>
+<p>The <code>report_rows()</code> helper executes this and other report queries with prepared statements.</p>
+<pre><code class="language-php">function report_rows(string $sql, array $params): array {
+    $stmt = db()-&gt;prepare($sql);
+    $stmt-&gt;execute($params);
+    return $stmt-&gt;fetchAll();
+}
+</code></pre>
+<h3>5.2.3 - Front-end Layer Programming</h3>
+<p>The front end is plain HTML, CSS and JavaScript with no framework. Three files carry almost all of it:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>assets/css/style.css</code></td>
+<td>Colors, layout, tables, forms, status labels, report cards and the print stylesheet</td>
+</tr>
+<tr>
+<td><code>assets/js/app.js</code></td>
+<td>Table search and sort, form validation, and confirmation prompts</td>
+</tr>
+<tr>
+<td><code>reports/index.php</code> (script block)</td>
+<td>Charts on the report page, built with Chart.js</td>
+</tr>
+</tbody></table>
+<p><code>includes/header.php</code> and <code>includes/footer.php</code> load the stylesheet and <code>app.js</code> on every page, so no page needs its own copy. The pages never call the server from JavaScript, so there is no AJAX. Every action is a normal form submit or link, and the JavaScript only changes what the page shows or stops a bad submit before it leaves the browser.</p>
+<h4>Shared styling</h4>
+<p>All colors and fonts are CSS variables, taken from the CSUB palette (navy, royal blue and gold). Changing one value restyles the whole site, and every page uses the same set.</p>
+<pre><code class="language-css">:root {
+  --navy: #001a70;
+  --blue: #0a5cc0;
+  --gold: #ffc72c;
+  --gold-dark: #e0a800;
+  --gray-bg: #e6e7e8;
+  --gray-bar: #d0d0d0;
+  --text: #1f2430;
+  --text-muted: #4a5060;
+  --white: #ffffff;
+  --border: #c3c7cf;
+  --ok-bg: #e3f4e6;
+  --ok-text: #14561f;
+  --warn-bg: #fff3cd;
+  --warn-text: #664d03;
+  --err-bg: #fde4e4;
+  --err-text: #8a1111;
+  --radius: 6px;
+  --font-body: &quot;Segoe UI&quot;, Roboto, Arial, sans-serif;
+  --font-head: &quot;Oswald&quot;, &quot;Arial Narrow&quot;, &quot;Roboto Condensed&quot;, Arial, sans-serif;
+}
+</code></pre>
+<p>Status labels (found, claimed, pending, and so on) use one class per status, so a page only has to print the status text into <code>class=&quot;status status-found&quot;</code>:</p>
+<pre><code class="language-css">.status {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.05rem 0.65rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-transform: capitalize;
+  background: #e5e7ee;
+  color: var(--text);
+}
+.status-lost, .status-denied { background: var(--err-bg); color: var(--err-text); }
+.status-found, .status-pending { background: var(--warn-bg); color: var(--warn-text); }
+.status-claimed { background: #dbe8fb; color: #0b3a82; }
+.status-returned, .status-approved { background: var(--ok-bg); color: var(--ok-text); }
+</code></pre>
+<h4>Local searching and sorting</h4>
+<p><code>app.js</code> finds every table inside a <code>.table-scroll</code> wrapper and adds sorting and a filter box without any markup on the page. A click on a column header sorts by that column. A second click reverses the order. The comparison treats numbers as numbers, so 9 sorts before 10, and falls back to text order for everything else. A cell can set <code>data-sort-value</code> to sort by something other than its visible text.</p>
+<pre><code class="language-javascript">  function cellValue(cell) {
+    var v = cell.getAttribute(&quot;data-sort-value&quot;);
+    return (v !== null ? v : cell.textContent).trim();
+  }
+
+  function compare(a, b) {
+    var numeric = /^-?[\d,]*\.?\d+$/;
+    if (a !== &quot;&quot; &amp;&amp; b !== &quot;&quot; &amp;&amp; numeric.test(a) &amp;&amp; numeric.test(b)) {
+      return parseFloat(a.replace(/,/g, &quot;&quot;)) - parseFloat(b.replace(/,/g, &quot;&quot;));
+    }
+    return a.localeCompare(b, undefined, { sensitivity: &quot;base&quot;, numeric: true });
+  }
+
+  function dataRows(table) {
+    var body = table.tBodies[0];
+    if (!body) { return []; }
+    return Array.prototype.filter.call(body.rows, function (r) {
+      return !r.classList.contains(&quot;no-results&quot;);
+    });
+  }
+
+  function sortTable(table, colIndex, th) {
+    var direction = th.getAttribute(&quot;aria-sort&quot;) === &quot;ascending&quot; ? &quot;descending&quot; : &quot;ascending&quot;;
+    each(table.tHead.rows[0].cells, function (h) { h.removeAttribute(&quot;aria-sort&quot;); });
+    th.setAttribute(&quot;aria-sort&quot;, direction);
+
+    var body = table.tBodies[0];
+    var rows = dataRows(table);
+    rows.sort(function (r1, r2) {
+      var c1 = r1.cells[colIndex], c2 = r2.cells[colIndex];
+      var result = compare(c1 ? cellValue(c1) : &quot;&quot;, c2 ? cellValue(c2) : &quot;&quot;);
+      return direction === &quot;ascending&quot; ? result : -result;
+    });
+    rows.forEach(function (r) { body.appendChild(r); });
+  }
+
+  function makeSortable(table) {
+    if (!table.tHead || !table.tHead.rows.length) { return; }
+    table.setAttribute(&quot;data-sortable&quot;, &quot;&quot;);
+    each(table.tHead.rows[0].cells, function (th, index) {
+      if (th.classList.contains(&quot;no-sort&quot;) || /^(actions?|decision)?$/i.test(th.textContent.trim())) {
+        th.classList.add(&quot;no-sort&quot;);
+        return;
+      }
+      th.setAttribute(&quot;tabindex&quot;, &quot;0&quot;);
+      th.addEventListener(&quot;click&quot;, function () { sortTable(table, index, th); });
+      th.addEventListener(&quot;keydown&quot;, function (e) {
+        if (e.key === &quot;Enter&quot; || e.key === &quot; &quot;) {
+          e.preventDefault();
+          sortTable(table, index, th);
+        }
+      });
+    });
+  }
+</code></pre>
+<p>The filter box hides rows that do not contain the typed text and shows a &quot;Showing X of Y&quot; count. If nothing matches, it adds a &quot;No matching rows.&quot; row. The code only hides rows (the <code>hidden</code> property), so clearing the box brings every row back, in the current sort order.</p>
+<pre><code class="language-javascript">  function filterTable(table, query, counter) {
+    var q = query.trim().toLowerCase();
+    var rows = dataRows(table);
+    var visible = 0;
+    rows.forEach(function (row) {
+      var match = q === &quot;&quot; || row.textContent.toLowerCase().indexOf(q) !== -1;
+      row.hidden = !match;
+      if (match) { visible++; }
+    });
+
+    var body = table.tBodies[0];
+    var empty = body.querySelector(&quot;.no-results&quot;);
+    if (visible === 0 &amp;&amp; rows.length &gt; 0) {
+      if (!empty) {
+        empty = document.createElement(&quot;tr&quot;);
+        empty.className = &quot;no-results&quot;;
+        var td = document.createElement(&quot;td&quot;);
+        td.colSpan = table.tHead.rows[0].cells.length;
+        td.textContent = &quot;No matching rows.&quot;;
+        empty.appendChild(td);
+        body.appendChild(empty);
+      }
+    } else if (empty) {
+      empty.parentNode.removeChild(empty);
+    }
+    counter.textContent = &quot;Showing &quot; + visible + &quot; of &quot; + rows.length;
+  }
+
+  function addSearchBox(table) {
+    var rows = dataRows(table);
+    if (rows.length &lt; 2) { return; }
+    var scroll = table.closest(&quot;.table-scroll&quot;) || table;
+    var tools = document.createElement(&quot;div&quot;);
+    tools.className = &quot;table-tools no-print&quot;;
+
+    var label = document.createElement(&quot;label&quot;);
+    label.textContent = &quot;Filter table&quot;;
+    var input = document.createElement(&quot;input&quot;);
+    input.type = &quot;search&quot;;
+    input.placeholder = &quot;Type to filter rows&quot;;
+    input.setAttribute(&quot;aria-label&quot;, &quot;Filter table rows&quot;);
+    label.appendChild(input);
+
+    var counter = document.createElement(&quot;span&quot;);
+    counter.className = &quot;table-count&quot;;
+    counter.setAttribute(&quot;aria-live&quot;, &quot;polite&quot;);
+    counter.textContent = &quot;Showing &quot; + rows.length + &quot; of &quot; + rows.length;
+
+    tools.appendChild(label);
+    tools.appendChild(counter);
+    scroll.parentNode.insertBefore(tools, scroll);
+    input.addEventListener(&quot;input&quot;, function () { filterTable(table, input.value, counter); });
+  }
+
+  function initTables() {
+    each(document.querySelectorAll(&quot;.table-scroll table, table[data-sortable]&quot;), function (table) {
+      if (!table.hasAttribute(&quot;data-no-sort&quot;)) { makeSortable(table); }
+      if (!table.hasAttribute(&quot;data-no-filter&quot;)) { addSearchBox(table); }
+    });
+  }
+
+  /* ================= form validation ================= */
+</code></pre>
+<p>The arrows in the column headers come from CSS, driven by the <code>aria-sort</code> attribute that the script sets. Screen readers read the same attribute.</p>
+<pre><code class="language-css">table[data-sortable] thead th { cursor: pointer; user-select: none; }
+table[data-sortable] thead th::after { content: &quot; \2195&quot;; opacity: 0.5; }
+table[data-sortable] thead th[aria-sort=&quot;ascending&quot;]::after { content: &quot; \25B2&quot;; opacity: 1; color: var(--gold); }
+table[data-sortable] thead th[aria-sort=&quot;descending&quot;]::after { content: &quot; \25BC&quot;; opacity: 1; color: var(--gold); }
+table[data-sortable] thead th.no-sort { cursor: default; }
+table[data-sortable] thead th.no-sort::after { content: &quot;&quot;; }
+</code></pre>
+<h4>Form validation</h4>
+<p>Every form that posts data is checked in the browser before it is sent. The script reads the rules from standard HTML attributes (<code>required</code>, <code>type=&quot;email&quot;</code>, <code>minlength</code>, <code>maxlength</code>, <code>min</code> and <code>max</code>). It also supports three extra attributes: <code>data-match</code> for a confirm-password field, <code>data-not-before</code> for an end date that must not be earlier than a start date, and <code>pattern</code> with a <code>data-pattern-message</code>.</p>
+<pre><code class="language-javascript">  function checkField(field) {
+    var value = field.value.trim();
+    var label = labelText(field);
+
+    if (field.hasAttribute(&quot;required&quot;) &amp;&amp; value === &quot;&quot;) { return label + &quot; is required.&quot;; }
+    if (value === &quot;&quot;) { return &quot;&quot;; }
+
+    if (field.type === &quot;email&quot; &amp;&amp; !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+      return &quot;Enter a valid email address.&quot;;
+    }
+    var min = parseInt(field.getAttribute(&quot;minlength&quot;), 10);
+    if (!isNaN(min) &amp;&amp; value.length &lt; min) { return label + &quot; must be at least &quot; + min + &quot; characters.&quot;; }
+    var max = parseInt(field.getAttribute(&quot;maxlength&quot;), 10);
+    if (!isNaN(max) &amp;&amp; value.length &gt; max) { return label + &quot; must be at most &quot; + max + &quot; characters.&quot;; }
+
+    if (field.type === &quot;date&quot; || field.type === &quot;number&quot;) {
+      var lo = field.getAttribute(&quot;min&quot;), hi = field.getAttribute(&quot;max&quot;);
+      var num = field.type === &quot;number&quot;;
+      var v = num ? parseFloat(value) : value;
+      if (lo &amp;&amp; v &lt; (num ? parseFloat(lo) : lo)) { return label + &quot; must be &quot; + lo + &quot; or later.&quot;; }
+      if (hi &amp;&amp; v &gt; (num ? parseFloat(hi) : hi)) { return label + &quot; must be &quot; + hi + &quot; or earlier.&quot;; }
+    }
+    var pattern = field.getAttribute(&quot;pattern&quot;);
+    if (pattern &amp;&amp; !new RegExp(&quot;^(?:&quot; + pattern + &quot;)$&quot;).test(value)) {
+      return field.getAttribute(&quot;data-pattern-message&quot;) || label + &quot; is not in the right format.&quot;;
+    }
+    var matchSel = field.getAttribute(&quot;data-match&quot;);
+    if (matchSel) {
+      var other = document.querySelector(matchSel);
+      if (other &amp;&amp; other.value !== field.value) { return label + &quot; does not match.&quot;; }
+    }
+    var beforeSel = field.getAttribute(&quot;data-not-before&quot;);
+    if (beforeSel) {
+      var start = document.querySelector(beforeSel);
+      if (start &amp;&amp; start.value &amp;&amp; value &lt; start.value) {
+        return label + &quot; cannot be earlier than &quot; + labelText(start) + &quot;.&quot;;
+      }
+    }
+    return &quot;&quot;;
+  }
+</code></pre>
+<p>Error messages are inserted under the field and linked to it with <code>aria-describedby</code>, so they are announced by screen readers. A field is checked when the user leaves it, and again on every keystroke once it has an error, so the message disappears as soon as the value is fixed.</p>
+<pre><code class="language-javascript">  function errorBox(field) {
+    var key = field.id || field.name;
+    var id = key + &quot;-error&quot;;
+    var box = document.getElementById(id);
+    if (!box) {
+      box = document.createElement(&quot;span&quot;);
+      box.id = id;
+      box.className = &quot;field-error&quot;;
+      box.setAttribute(&quot;role&quot;, &quot;alert&quot;);
+      var anchor = field.closest(&quot;label&quot;) || field;
+      anchor.parentNode.insertBefore(box, anchor.nextSibling);
+    }
+    return box;
+  }
+
+  function showError(field, message) {
+    var box = errorBox(field);
+    box.textContent = message;
+    if (message) {
+      field.classList.add(&quot;invalid&quot;);
+      field.setAttribute(&quot;aria-invalid&quot;, &quot;true&quot;);
+      field.setAttribute(&quot;aria-describedby&quot;, box.id);
+    } else {
+      field.classList.remove(&quot;invalid&quot;);
+      field.removeAttribute(&quot;aria-invalid&quot;);
+      field.removeAttribute(&quot;aria-describedby&quot;);
+    }
+  }
+</code></pre>
+<p>On submit, every field is checked. If any fails, the submit is cancelled and focus moves to the first bad field.</p>
+<pre><code class="language-javascript">  function shouldValidate(form) {
+    if (form.hasAttribute(&quot;data-no-validate&quot;)) { return false; }
+    if (form.hasAttribute(&quot;data-validate&quot;)) { return true; }
+    return (form.getAttribute(&quot;method&quot;) || &quot;&quot;).toLowerCase() === &quot;post&quot; &amp;&amp; formFields(form).length &gt; 0;
+  }
+
+  function initForm(form) {
+    form.setAttribute(&quot;novalidate&quot;, &quot;novalidate&quot;);
+    formFields(form).forEach(function (field) {
+      field.addEventListener(&quot;blur&quot;, function () { showError(field, checkField(field)); });
+      field.addEventListener(&quot;input&quot;, function () {
+        if (field.classList.contains(&quot;invalid&quot;)) { showError(field, checkField(field)); }
+      });
+    });
+    form.addEventListener(&quot;submit&quot;, function (e) {
+      var firstBad = null;
+      formFields(form).forEach(function (field) {
+        var message = checkField(field);
+        showError(field, message);
+        if (message &amp;&amp; !firstBad) { firstBad = field; }
+      });
+      if (firstBad) {
+        e.preventDefault();
+        firstBad.focus();
+      }
+    });
+  }
+</code></pre>
+<p>This validation only makes the form easier to use. The PHP pages check the same rules again on the server, because anyone can bypass the browser.</p>
+<h4>Confirmation prompts</h4>
+<p>Forms that delete data carry a <code>data-confirm</code> attribute with the question to ask, for example <code>data-confirm=&quot;Delete this lost report?&quot;</code>. One listener handles all of them and cancels the submit if the user clicks Cancel.</p>
+<pre><code class="language-javascript">  function initConfirm() {
+    document.addEventListener(&quot;submit&quot;, function (e) {
+      var message = e.target.getAttribute &amp;&amp; e.target.getAttribute(&quot;data-confirm&quot;);
+      if (message &amp;&amp; !e.defaultPrevented &amp;&amp; !window.confirm(message)) {
+        e.preventDefault();
+      }
+    });
+  }
+</code></pre>
+<p>All three features start when the page has loaded:</p>
+<pre><code class="language-javascript">  document.addEventListener(&quot;DOMContentLoaded&quot;, function () {
+    initConfirm();
+    initTables();
+    each(document.forms, function (form) { if (shouldValidate(form)) { initForm(form); } });
+  });
+})();
+</code></pre>
+<h4>Viewing and saving reports</h4>
+<p>The staff report page (<code>reports/index.php</code>) offers two ways to save a report. &quot;Print or save as PDF&quot; opens the browser&#39;s print dialog, where the user can choose Save as PDF. &quot;Download PDF&quot; is a link to <code>reports/export.php</code>, which builds a PDF on the server with FPDF for the same date range.</p>
+<pre><code class="language-html">&lt;p class=&quot;no-print&quot;&gt;
+    &lt;button type=&quot;button&quot; onclick=&quot;window.print()&quot;&gt;Print or save as PDF&lt;/button&gt;
+    &lt;a class=&quot;button secondary&quot; href=&quot;&lt;?= e(url(&#39;reports/export.php?&#39; . $qs)) ?&gt;&quot;&gt;Download PDF&lt;/a&gt;
+&lt;/p&gt;
+</code></pre>
+<p>The print version is controlled by a print stylesheet. It hides the navigation, buttons, filter boxes and footer, turns the cards and tables black and white, and keeps rows and charts from splitting across pages.</p>
+<pre><code class="language-css">@media print {
+  body { background: var(--white); color: #000; font-size: 11pt; display: block; }
+  .site-header, .site-footer, .no-print, .table-tools, .filters, button, .button { display: none !important; }
+  main.container { max-width: none; margin: 0; padding: 0; }
+  .report-section { border: none; padding: 0; }
+  table { font-size: 10pt; }
+  thead th { background: #ddd !important; color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tbody tr:nth-child(even) { background: #f2f2f2 !important; }
+  .stat { background: #fff !important; color: #000 !important; border: 1px solid #000; }
+  .stat .value { color: #000 !important; }
+  tr, .chart-box { page-break-inside: avoid; }
+  a { color: #000; text-decoration: none; }
+}
+
+.grid-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1.25rem;
+}
+.grid-two .report-section { margin-bottom: 0; }
+.grid-two { margin-bottom: 1.25rem; }
+.grid-two .chart-box { max-width: 340px; }
+</code></pre>
+<h4>Charts</h4>
+<p>The report page draws three charts with Chart.js, which loads from a CDN: a stacked bar chart of items by category and status, a doughnut chart of items by status, and a line chart of items reported per month. The PHP page passes the query results to JavaScript as JSON, and the script builds the charts from that data. Each chart sits above a table that holds the same numbers, so the report still reads correctly if the chart library fails to load. The script checks for that case before it draws anything.</p>
+<pre><code class="language-html">&lt;script src=&quot;https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+(function () {
+  if (typeof Chart === &quot;undefined&quot;) { return; }  // charts are optional, the tables above hold the same data
+  var categories = &lt;?= json_encode($report[&#39;by_category&#39;], JSON_HEX_TAG | JSON_HEX_AMP | JSON_NUMERIC_CHECK) ?&gt;;
+  var statuses = &lt;?= json_encode($report[&#39;by_status&#39;], JSON_HEX_TAG | JSON_HEX_AMP | JSON_NUMERIC_CHECK) ?&gt;;
+  var months = &lt;?= json_encode($report[&#39;by_month&#39;], JSON_HEX_TAG | JSON_HEX_AMP | JSON_NUMERIC_CHECK) ?&gt;;
+  var navy = &quot;#001a70&quot;, blue = &quot;#0a5cc0&quot;, gold = &quot;#ffc72c&quot;, gray = &quot;#8a8f9c&quot;;
+
+  new Chart(document.getElementById(&quot;categoryChart&quot;), {
+    type: &quot;bar&quot;,
+    data: {
+      labels: categories.map(function (r) { return r.Category; }),
+      datasets: [
+        { label: &quot;Lost&quot;, data: categories.map(function (r) { return r.Lost; }), backgroundColor: gray },
+        { label: &quot;Found&quot;, data: categories.map(function (r) { return r.Found; }), backgroundColor: gold },
+        { label: &quot;Claimed&quot;, data: categories.map(function (r) { return r.Claimed; }), backgroundColor: blue },
+        { label: &quot;Returned&quot;, data: categories.map(function (r) { return r.Returned; }), backgroundColor: navy }
+      ]
+    },
+    options: {
+      scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } },
+      plugins: { legend: { position: &quot;bottom&quot; } }
+    }
+  });
+</code></pre>
+
+</body>
+</html>
