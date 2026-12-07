@@ -34,8 +34,11 @@ Tables: `User`, `Location`, `Item`, `Claim`, `ItemHistory`.
 | `update_item_status` | procedure | staff, changing item status |
 | `item_stats` | procedure | report page |
 | `trg_item_after_insert`, `trg_item_after_update`, `trg_item_after_delete` | triggers | write to `ItemHistory` automatically |
+| `location_summary_view` | view (Phase 5) | staff Locations page: items held at each location |
+| `review_claim` | procedure (Phase 5) | staff approving or denying a claim in one transaction |
+| `trg_claim_before_update` | trigger (Phase 5) | only staff verify claims; one approved claim per item |
 
-New objects added in Phase 5 (for example `login_user`) go in `sql/` and are listed here.
+New objects added in Phase 5 go in `sql/` and are listed here. The staff-side objects are in `sql/phase5_staff.sql`.
 
 Rules the app has to respect:
 
@@ -65,8 +68,10 @@ Seed data uses fake passwords (`pass1` to `pass15`, matching UserID). Check that
 2. Start MariaDB (XAMPP Control Panel, or `C:\xampp\mysql\bin\mysqld.exe --standalone`).
 3. Load the database. This drops and recreates every table, so use it only on a local copy:
    `C:\xampp\mysql\bin\mysql.exe -u root < sql\campuslostnfound.sql`
-4. Copy `config.sample.php` to `config.php` and enter your database user and password. For default XAMPP use host `127.0.0.1`, user `root`, empty password, and `base_path` `''`. `config.php` is not committed.
-5. From the project folder run `php -S localhost:8000` and open http://localhost:8000.
+4. Load the Phase 5 staff objects (safe to run more than once):
+   `C:\xampp\mysql\bin\mysql.exe -u root campuslostnfound < sql\phase5_staff.sql`
+5. Copy `config.sample.php` to `config.php` and enter your database user and password. For default XAMPP use host `127.0.0.1`, user `root`, empty password, and `base_path` `''`. `config.php` is not committed.
+6. From the project folder run `php -S localhost:8000` and open http://localhost:8000.
 
 `sql/campuslostnfound.sql` is built from the Phase 3 schema and data plus the Phase 4 views, procedures and triggers. Keep it in sync when the database changes.
 
@@ -75,6 +80,7 @@ Seed data uses fake passwords (`pass1` to `pass15`, matching UserID). Check that
 TODO: Artemis host, database user and site URL.
 
 Never commit real passwords. Put them in `config.php` only.
+
 ## Proposed folder layout
 
 Change it here if the team agrees on something else.
@@ -116,4 +122,5 @@ docs/                report sections and screenshots
 - Full `mysqldump` in one `.sql` file
 - `credentials.txt` with the site link, any basic-auth login, and regular and staff accounts with plaintext passwords
 - Code shown as snippets in the report, not screenshots. No leftover instructional text. No typos.
+
 
