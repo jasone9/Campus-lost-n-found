@@ -151,7 +151,7 @@
     if (label) {
       var text = "";
       each(label.childNodes, function (n) { if (n.nodeType === 3) { text += n.nodeValue; } });
-      text = text.replace(/\*/g, "").trim();
+      text = text.replace(/\*/g, "").replace(/\s*\([^)]*\)/g, "").trim();
       if (text) { return text; }
     }
     return (field.name || "This field").replace(/_/g, " ");
