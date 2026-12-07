@@ -34,8 +34,11 @@ Tables: `User`, `Location`, `Item`, `Claim`, `ItemHistory`.
 | `update_item_status` | procedure | staff, changing item status |
 | `item_stats` | procedure | report page |
 | `trg_item_after_insert`, `trg_item_after_update`, `trg_item_after_delete` | triggers | write to `ItemHistory` automatically |
+| `location_summary_view` | view (Phase 5) | staff Locations page: items held at each location |
+| `review_claim` | procedure (Phase 5) | staff approving or denying a claim in one transaction |
+| `trg_claim_before_update` | trigger (Phase 5) | only staff verify claims; one approved claim per item |
 
-New objects added in Phase 5 (for example `login_user`) go in `sql/` and are listed here.
+New objects added in Phase 5 go in `sql/` and are listed here. The staff-side objects are in `sql/phase5_staff.sql`.
 
 Rules the app has to respect:
 
@@ -63,8 +66,9 @@ TODO (Jasdeep/Jason): fill in once confirmed.
 
 1. Clone the repo: `git clone https://github.com/jasone9/Campus-lost-n-found.git`
 2. Load the database: `source sql/campuslostnfound.sql` from the MariaDB command line. This drops and recreates the tables.
-3. Copy `config.sample.php` to `config.php` and enter your own database credentials. `config.php` is not committed.
-4. Artemis host, database user and site URL: TODO
+3. Load the Phase 5 staff objects: `mariadb campuslostnfound < sql/phase5_staff.sql`. Safe to run more than once.
+4. Copy `config.sample.php` to `config.php` and enter your own database credentials. `config.php` is not committed.
+5. Artemis host, database user and site URL: TODO
 
 Never commit real passwords. Put them in `config.php` only.
 
