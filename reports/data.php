@@ -14,7 +14,7 @@ function report_range(array $query): array {
     $end   = $query['end'] ?? date('Y-m-d');
     foreach (['start' => $start, 'end' => $end] as $name => $value) {
         $date = is_string($value) ? DateTime::createFromFormat('!Y-m-d', $value) : false;
-        if (!$date || $date->format('Y-m-d') !== $value) {
+        if (!$date || $date->format('Y-m-d') !== $value || $value > date('Y-m-d')) {
             throw new InvalidArgumentException('Enter a valid ' . $name . ' date.');
         }
     }

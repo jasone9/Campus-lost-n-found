@@ -15,7 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $location_id = location_id_or_null($_POST['location_id'] ?? null);
         if ($location_id === null) throw new InvalidArgumentException('Choose where the item is being held.');
         // Phase 4 procedure: inserts the item with status 'found' and today's date.
-        call_procedure('add_found_item', [$description, $category, $color, $user['UserID'], $location_id]);
+        call_procedure('add_found_item', [$description, $category, $color, date('Y-m-d'), null, $user['UserID'], $location_id]);
         flash('Found item logged.');
         redirect('staff/items.php?status=found');
     } catch (InvalidArgumentException $ex) {

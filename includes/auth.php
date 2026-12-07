@@ -112,3 +112,11 @@ function date_field($value): string {
     }
     return $value;
 }
+
+// Recheck the current account password before changing or deleting the account.
+function password_matches(string $stored, $password): bool {
+    if (!is_string($password) || strlen($password) > 1024) return false;
+    return preg_match('/^[a-f0-9]{64}$/i', $stored)
+        ? hash_equals(strtolower($stored), hash('sha256', $password))
+        : password_verify($password, $stored);
+}

@@ -35,10 +35,11 @@ Tables: `User`, `Location`, `Item`, `Claim`, `ItemHistory`.
 | `item_stats` | procedure | report page |
 | `trg_item_after_insert`, `trg_item_after_update`, `trg_item_after_delete` | triggers | write to `ItemHistory` automatically |
 | `location_summary_view` | view (Phase 5) | staff Locations page: items held at each location |
+| `login_user` | procedure (Phase 5) | authenticates regular and staff accounts |
 | `review_claim` | procedure (Phase 5) | staff approving or denying a claim in one transaction |
 | `trg_claim_before_update` | trigger (Phase 5) | only staff verify claims; one approved claim per item |
 
-New objects added in Phase 5 go in `sql/` and are listed here. The staff-side objects are in `sql/phase5_staff.sql`.
+New objects added in Phase 5 go in `sql/` and are listed here. The staff-side objects are in `sql/phase5_staff.sql` and login is in `sql/phase5_login.sql`.
 
 Rules the app has to respect:
 
@@ -66,24 +67,32 @@ Seed data uses fake passwords (`pass1` to `pass15`, matching UserID). Check that
 
 1. Clone the repo: `git clone https://github.com/jasone9/Campus-lost-n-found.git`
 2. Start MariaDB (XAMPP Control Panel, or `C:\xampp\mysql\bin\mysqld.exe --standalone`).
-3. Load the database. This drops and recreates every table, so use it only on a local copy:
-   `C:\xampp\mysql\bin\mysql.exe -u root < sql\campuslostnfound.sql`
-4. Load the Phase 5 staff objects (safe to run more than once):
-   `C:\xampp\mysql\bin\mysql.exe -u root campuslostnfound < sql\phase5_staff.sql`
-5. Copy `config.sample.php` to `config.php` and enter your database user and password. For default XAMPP use host `127.0.0.1`, user `root`, empty password, and `base_path` `''`. `config.php` is not committed.
-6. From the project folder run `php -S localhost:8000` and open http://localhost:8000.
+3. Load the complete local database (tables, seed data, views, procedures and triggers). **This resets the database; use it only on a local test copy.** In the MariaDB client, run:
+   ```sql
+   SOURCE sql/campuslostnfound.sql;
+   ```
+   Start the client from the project directory, or specify the full path to the SQL file.
+4. Copy `config.sample.php` to `config.php` and enter your database user and password. For default XAMPP use host `127.0.0.1`, user `root`, empty password, and `base_path` `''`.
+5. From the project folder run `php -S localhost:8000` and open http://localhost:8000.
 
-`sql/campuslostnfound.sql` is built from the Phase 3 schema and data plus the Phase 4 views, procedures and triggers. Keep it in sync when the database changes.
+The PHP application requires PDO MySQL and iconv. Chart.js loads from a CDN; the report tables still work without the chart library. FPDF is included in `lib/fpdf/`.
 
 ### Artemis
 
-TODO: Artemis host, database user and site URL.
+The SSH host is `artemis.cs.csub.edu`. Copy the application into your assigned web directory, without `.git` or any local `config.php`. Create the server's own `config.php` using the actual database credentials and URL path. The database name is `campuslostnfound` and the database host is `localhost`.
+
+On an existing Artemis database, do **not** run the local rebuild script. After confirming the Phase 4 objects are installed, load only the new Phase 5 objects:
+
+```sh
+mariadb -u YOUR_DATABASE_USER -p campuslostnfound < sql/phase5_staff.sql
+mariadb -u YOUR_DATABASE_USER -p campuslostnfound < sql/phase5_login.sql
+```
+
+The Phase 5 scripts create or replace programming objects without deleting any existing data. The database owner must have the required privileges. Verify that the live `add_found_item` procedure accepts seven arguments as in the Phase 4 script.
 
 Never commit real passwords. Put them in `config.php` only.
 
-## Proposed folder layout
-
-Change it here if the team agrees on something else.
+## Folder layout
 
 ```
 /                    index.php, login.php, register.php, logout.php
@@ -93,7 +102,8 @@ staff/               staff pages (Part 2)
 reports/             report page and PDF export (Part 3)
 assets/css/          shared stylesheet
 assets/js/           shared scripts (search, sort, validation)
-sql/                 database dump and new Phase 5 objects
+sql/                 complete local setup and Phase 5 migrations
+lib/fpdf/            PDF export library
 docs/                report sections and screenshots
 ```
 
@@ -107,14 +117,23 @@ docs/                report sections and screenshots
 - Include `assets/css` and `assets/js` from the shared layout. Do not add per-page styling for things the shared CSS covers.
 - Tell the owner of #6 before changing the database, and tell the owner of #4 before the final `mysqldump`.
 
-## Phase 5 requirements checklist
+## Phase 5 requirements implemented in code
 
-- [ ] Login for two user groups (regular, staff)
-- [ ] Regular users manage only their own data
+- [x] Login for two user groups (regular, staff)
+- [x] Regular users manage only their own data
 - [x] Create, read, update and delete work for both groups
-- [ ] Report built from aggregate and GROUP BY queries, exportable to PDF
+- [x] Report built from aggregate and GROUP BY queries, exportable to PDF
 - [x] Uses views, stored procedures and triggers
 - [x] Every table is used, directly or indirectly
+
+## Final test on Artemis
+
+- Sign in with both roles and reject an incorrect password.
+- Register a new regular account, edit the profile and delete the unused account.
+- Create, edit and delete a lost report; verify one regular user cannot modify another user's data.
+- Log a found item, submit claims as a regular user, approve one and verify competing claims are denied.
+- Mark a claimed item returned, inspect item history, manage a location and export an activity report to PDF.
+- Capture fresh screenshots for registration, profile, account deletion and the updated navigation before assembling the final report.
 
 ## Final submission
 

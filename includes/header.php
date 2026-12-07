@@ -18,11 +18,13 @@ $page_title = $page_title ?? 'Campus Lost and Found';
     <nav aria-label="Main navigation">
     <?php if (!$user): ?>
         <a href="<?= e(url('login.php')) ?>">Log in</a>
+        <a href="<?= e(url('register.php')) ?>">Register</a>
     <?php elseif ($user['Role'] === 'regular'): ?>
         <a href="<?= e(url('user/browse.php')) ?>">Found items</a>
         <a href="<?= e(url('user/report.php')) ?>">Report lost</a>
         <a href="<?= e(url('user/my_items.php')) ?>">My reports</a>
         <a href="<?= e(url('user/my_claims.php')) ?>">My claims</a>
+        <a href="<?= e(url('user/profile.php')) ?>">My profile</a>
     <?php else: ?>
         <a href="<?= e(url('staff/index.php')) ?>">Dashboard</a>
         <a href="<?= e(url('staff/items.php')) ?>">Items</a>

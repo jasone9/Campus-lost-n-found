@@ -35,7 +35,7 @@ BEGIN
         RESIGNAL;
     END;
 
-    IF p_decision NOT IN ('approved', 'denied') THEN
+    IF p_decision IS NULL OR p_decision NOT IN ('approved', 'denied') THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Decision must be approved or denied.';
     END IF;
 
@@ -46,21 +46,30 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Only staff can review claims.';
     END IF;
 
-    SELECT ItemID, UserID, Status INTO v_item_id, v_claimant, v_claim_status
-    FROM Claim WHERE ClaimID = p_claim_id FOR UPDATE;
+    SELECT ItemID INTO v_item_id FROM Claim WHERE ClaimID = p_claim_id;
     IF v_item_id IS NULL THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Claim not found.';
     END IF;
-    IF v_claim_status <> 'pending' THEN
+
+    -- Lock the item first, as the regular-user claim form does.
+    SELECT Status INTO v_item_status FROM Item WHERE ItemID = v_item_id FOR UPDATE;
+    SELECT UserID, Status INTO v_claimant, v_claim_status
+    FROM Claim WHERE ClaimID = p_claim_id AND ItemID = v_item_id FOR UPDATE;
+    IF v_claim_status IS NULL OR v_claim_status <> 'pending' THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'This claim has already been reviewed.';
     END IF;
     IF v_claimant = p_staff_id THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'You cannot review your own claim.';
     END IF;
 
-    SELECT Status INTO v_item_status FROM Item WHERE ItemID = v_item_id FOR UPDATE;
-    IF p_decision = 'approved' AND v_item_status <> 'found' THEN
+    IF p_decision = 'approved' AND (v_item_status IS NULL OR v_item_status <> 'found') THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Only items with status found can be approved.';
+    END IF;
+    IF p_decision = 'approved' AND EXISTS (
+        SELECT 1 FROM Claim WHERE ItemID = v_item_id
+          AND UserID = p_staff_id AND Status = 'pending'
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Another staff member must review this item because you have a pending claim.';
     END IF;
 
     UPDATE Claim
@@ -73,7 +82,7 @@ BEGIN
 
         UPDATE Claim
         SET Status = 'denied', VerifiedBy = p_staff_id, VerifiedDate = CURDATE()
-        WHERE ItemID = v_item_id AND Status = 'pending' AND UserID <> p_staff_id;
+        WHERE ItemID = v_item_id AND Status = 'pending';
     END IF;
 
     COMMIT;

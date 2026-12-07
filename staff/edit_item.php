@@ -39,12 +39,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $description = field($_POST, 'description', 255);
             $category = field($_POST, 'category', 30);
             $color = field($_POST, 'color', 20);
-            $location_id = location_id_or_null($_POST['location_id'] ?? null);
+            $location_id = $item['Status'] === 'lost' ? null : location_id_or_null($_POST['location_id'] ?? null);
             if ($item['Status'] !== 'lost' && $location_id === null) {
                 throw new InvalidArgumentException('Found, claimed and returned items need a location.');
             }
-            $stmt = db()->prepare('UPDATE Item SET Description = ?, Category = ?, Color = ?, LocationID = ? WHERE ItemID = ?');
-            $stmt->execute([$description, $category, $color, $location_id, $id]);
+            $stmt = db()->prepare('UPDATE Item SET Description = ?, Category = ?, Color = ?, LocationID = ? WHERE ItemID = ? AND Status = ?');
+            $stmt->execute([$description, $category, $color, $location_id, $id, $item['Status']]);
             flash('Item details saved.');
         } elseif ($action === 'status') {
             $new_status = $_POST['status'] ?? '';
@@ -52,14 +52,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('That status change is not allowed.');
             }
             if ($new_status === 'found') {
-                // A found item must be held somewhere (CHECK constraint), so set the location first.
+                // Save the new status and location together, so neither can be left incomplete.
                 $location_id = location_id_or_null($_POST['location_id'] ?? null);
                 if ($location_id === null) throw new InvalidArgumentException('Choose where the item is being held.');
-                $stmt = db()->prepare('UPDATE Item SET LocationID = ? WHERE ItemID = ?');
+                $stmt = db()->prepare("UPDATE Item SET Status = 'found', LocationID = ? WHERE ItemID = ? AND Status = 'lost'");
                 $stmt->execute([$location_id, $id]);
+                if ($stmt->rowCount() !== 1) throw new InvalidArgumentException('The item status has already changed.');
+            } else {
+                // Phase 4 procedure; trg_item_after_update logs the change in ItemHistory.
+                call_procedure('update_item_status', [$id, $new_status]);
             }
-            // Phase 4 procedure; trg_item_after_update logs the change in ItemHistory.
-            call_procedure('update_item_status', [$id, $new_status]);
             flash('Status changed to ' . $new_status . '.');
         } else {
             throw new InvalidArgumentException('Unknown action.');
@@ -96,12 +98,16 @@ require __DIR__ . '/../includes/header.php';
     <label>Description <textarea name="description" maxlength="255" required><?= e($item['Description']) ?></textarea></label>
     <label>Category <input name="category" maxlength="30" required value="<?= e($item['Category']) ?>"></label>
     <label>Color <input name="color" maxlength="20" required value="<?= e($item['Color']) ?>"></label>
-    <label>Location <select name="location_id" <?= $item['Status'] !== 'lost' ? 'required' : '' ?>>
+    <?php if ($item['Status'] !== 'lost'): ?>
+    <label>Location <select name="location_id" required>
         <option value="">None</option>
         <?php foreach ($locations as $loc): ?>
         <option value="<?= e($loc['LocationID']) ?>" <?= (int)$item['LocationID'] === (int)$loc['LocationID'] ? 'selected' : '' ?>><?= e($loc['Building'] . ', ' . $loc['RoomOrArea']) ?></option>
         <?php endforeach; ?>
     </select></label>
+    <?php else: ?>
+    <p>Lost items have no drop-off location until marked found.</p>
+    <?php endif; ?>
     <button type="submit">Save details</button>
 </form>
 </section>

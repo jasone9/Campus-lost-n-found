@@ -9,15 +9,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     try {
         if ($action === 'add') {
-            $building = field($_POST, 'building', 100);
-            $room = field($_POST, 'room', 100);
+            $building = field($_POST, 'building', 50);
+            $room = field($_POST, 'room', 50);
             $stmt = db()->prepare('INSERT INTO Location (Building, RoomOrArea) VALUES (?, ?)');
             $stmt->execute([$building, $room]);
             flash('Location added.');
         } elseif ($action === 'rename') {
             $id = positive_id($_POST['id'] ?? null);
             $stmt = db()->prepare('UPDATE Location SET Building = ?, RoomOrArea = ? WHERE LocationID = ?');
-            $stmt->execute([field($_POST, 'building', 100), field($_POST, 'room', 100), $id]);
+            $stmt->execute([field($_POST, 'building', 50), field($_POST, 'room', 50), $id]);
             flash('Location updated.');
         } elseif ($action === 'delete') {
             $id = positive_id($_POST['id'] ?? null);
@@ -54,8 +54,8 @@ require __DIR__ . '/../includes/header.php';
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="rename">
             <input type="hidden" name="id" value="<?= e($loc['LocationID']) ?>">
-            <input name="building" maxlength="100" required value="<?= e($loc['Building']) ?>" aria-label="Building">
-            <input name="room" maxlength="100" required value="<?= e($loc['RoomOrArea']) ?>" aria-label="Room or area">
+            <input name="building" maxlength="50" required value="<?= e($loc['Building']) ?>" aria-label="Building">
+            <input name="room" maxlength="50" required value="<?= e($loc['RoomOrArea']) ?>" aria-label="Room or area">
             <button type="submit" class="secondary">Save</button>
         </form>
     </td>
@@ -79,8 +79,8 @@ require __DIR__ . '/../includes/header.php';
 <form method="post">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="add">
-    <label>Building <input name="building" maxlength="100" required value="<?= e($building) ?>"></label>
-    <label>Room or area <input name="room" maxlength="100" required value="<?= e($room) ?>"></label>
+    <label>Building <input name="building" maxlength="50" required value="<?= e($building) ?>"></label>
+    <label>Room or area <input name="room" maxlength="50" required value="<?= e($room) ?>"></label>
     <button type="submit">Add location</button>
 </form>
 </section>

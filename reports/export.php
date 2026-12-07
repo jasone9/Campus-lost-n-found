@@ -47,7 +47,7 @@ class ReportPdf extends FPDF {
     }
 
     function Section(string $title): void {
-        if ($this->GetY() > 245) { $this->AddPage(); }
+        if ($this->GetY() + 25 > $this->GetPageHeight() - 18) { $this->AddPage(); }
         $this->Ln(3);
         $this->SetFont('Helvetica', 'B', 13);
         $this->SetTextColor(0, 26, 112);
@@ -57,21 +57,34 @@ class ReportPdf extends FPDF {
 
     /** Draws a table. $widths are in mm, $aligns are 'L' or 'R' per column. */
     function Table(array $headers, array $widths, array $aligns, array $rows): void {
-        $this->SetFont('Helvetica', 'B', 10);
-        $this->SetFillColor(0, 26, 112);
-        $this->SetTextColor(255, 255, 255);
-        foreach ($headers as $i => $h) {
-            $this->Cell($widths[$i], 7, t($h), 1, 0, $aligns[$i], true);
-        }
-        $this->Ln();
-        $this->SetFont('Helvetica', '', 10);
-        $this->SetTextColor(0, 0, 0);
+        $drawHeader = function () use ($headers, $widths, $aligns): void {
+            $this->SetFont('Helvetica', 'B', 10);
+            $this->SetFillColor(0, 26, 112);
+            $this->SetTextColor(255, 255, 255);
+            foreach ($headers as $i => $h) {
+                $this->Cell($widths[$i], 7, t($h), 1, 0, $aligns[$i], true);
+            }
+            $this->Ln();
+            $this->SetFont('Helvetica', '', 10);
+            $this->SetTextColor(0, 0, 0);
+        };
+        if ($this->GetY() + 14 > $this->GetPageHeight() - 18) $this->AddPage();
+        $drawHeader();
         $fill = false;
         foreach ($rows as $row) {
-            if ($this->GetY() > 270) { $this->AddPage(); }
+            if ($this->GetY() + 6.5 > $this->GetPageHeight() - 18) {
+                $this->AddPage();
+                $drawHeader();
+            }
             $this->SetFillColor(240, 242, 247);
             foreach (array_values($row) as $i => $cell) {
-                $this->Cell($widths[$i], 6.5, t($cell), 1, 0, $aligns[$i], $fill);
+                $value = t($cell);
+                $fontSize = 10;
+                while ($fontSize > 6 && $this->GetStringWidth($value) > $widths[$i] - 3) {
+                    $this->SetFontSize(--$fontSize);
+                }
+                $this->Cell($widths[$i], 6.5, $value, 1, 0, $aligns[$i], $fill);
+                $this->SetFontSize(10);
             }
             $this->Ln();
             $fill = !$fill;
