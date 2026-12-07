@@ -1,92 +1,44 @@
 <?php
-/*
- * Shared page header and navigation (issue #9).
- *
- * Before including this file a page may set:
- *   $pageTitle  string  title shown in the browser tab and used as the page name
- *   $extraHead  string  extra HTML for <head> (for example a Chart.js <script> tag)
- *
- * It reads the login from $_SESSION['user_id'], $_SESSION['name'] and
- * $_SESSION['role']. These names are an assumption until issue #1 is merged.
- * Change them here if auth.php uses different keys.
- */
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-$base      = defined('BASE_URL') ? BASE_URL : '';
-$pageTitle = $pageTitle ?? 'Campus Lost and Found';
-$extraHead = $extraHead ?? '';
-$role      = $_SESSION['role'] ?? null;
-$userName  = $_SESSION['name'] ?? '';
-
-/* Navigation per user group. Edit the paths here if pages move. */
-$navLinks = [
-    'guest' => [
-        'Log in'   => '/login.php',
-        'Register' => '/register.php',
-    ],
-    'regular' => [
-        'Browse found items' => '/user/browse.php',
-        'Post lost item'     => '/user/post_lost.php',
-        'My claims'          => '/user/my_claims.php',
-        'Profile'            => '/user/profile.php',
-    ],
-    'staff' => [
-        'Found items'    => '/staff/items.php',
-        'Add found item' => '/staff/add_found.php',
-        'Claims'         => '/staff/claims.php',
-        'History'        => '/staff/history.php',
-        'Reports'        => '/reports/report.php',
-    ],
-];
-$navKey  = $role === 'staff' ? 'staff' : ($role === 'regular' ? 'regular' : 'guest');
-$current = $_SERVER['SCRIPT_NAME'] ?? '';
-
-function h($value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
+require_once __DIR__ . '/auth.php';
+$user = current_user();
+$page_title = $page_title ?? 'Campus Lost and Found';
 ?>
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= h($pageTitle) ?> | Campus Lost and Found</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600&display=swap">
-    <link rel="stylesheet" href="<?= h($base) ?>/assets/css/style.css">
-    <script src="<?= h($base) ?>/assets/js/table.js" defer></script>
-    <script src="<?= h($base) ?>/assets/js/validate.js" defer></script>
-    <?= $extraHead ?>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?= e($page_title) ?> | Campus Lost and Found</title>
+<link rel="stylesheet" href="<?= e(url('assets/css/style.css')) ?>">
+
 </head>
 <body>
 <header class="site-header">
-    <div class="bar">
-        <a class="brand" href="<?= h($base) ?>/index.php">Campus <span>Lost</span> &amp; Found</a>
-        <nav class="site-nav" aria-label="Main">
-            <ul>
-                <?php foreach ($navLinks[$navKey] as $text => $path): ?>
-                    <li>
-                        <a href="<?= h($base . $path) ?>"
-                           <?= $current === $base . $path ? 'aria-current="page"' : '' ?>><?= h($text) ?></a>
-                    </li>
-                <?php endforeach; ?>
-                <?php if ($role): ?>
-                    <li><a href="<?= h($base) ?>/logout.php">Log out</a></li>
-                <?php endif; ?>
-            </ul>
-        </nav>
-    </div>
+    <a class="brand" href="<?= e(url('index.php')) ?>"><span class="brand-mark">CF</span><span>Campus Lost &amp; Found<small>CSUB · Database Systems</small></span></a>
+    <nav aria-label="Main navigation">
+    <?php if (!$user): ?>
+        <a href="<?= e(url('login.php')) ?>">Log in</a>
+    <?php elseif ($user['Role'] === 'regular'): ?>
+        <a href="<?= e(url('user/browse.php')) ?>">Found items</a>
+        <a href="<?= e(url('user/report.php')) ?>">Report lost</a>
+        <a href="<?= e(url('user/my_items.php')) ?>">My reports</a>
+        <a href="<?= e(url('user/my_claims.php')) ?>">My claims</a>
+    <?php else: ?>
+        <a href="<?= e(url('staff/index.php')) ?>">Dashboard</a>
+        <a href="<?= e(url('staff/items.php')) ?>">Items</a>
+        <a href="<?= e(url('staff/claims.php')) ?>">Claims</a>
+        <a href="<?= e(url('reports/index.php')) ?>">Reports</a>
+        <a href="<?= e(url('staff/history.php')) ?>">History</a>
+    <?php endif; ?>
+    <?php if ($user): ?>
+        <form method="post" action="<?= e(url('logout.php')) ?>" class="inline-form">
+            <?= csrf_field() ?>
+            <button type="submit" class="secondary">Log out</button>
+        </form>
+    <?php endif; ?>
+    </nav>
 </header>
-<?php if ($role): ?>
-    <div class="user-bar">
-        <div class="bar">
-            <span>Signed in as <strong><?= h($userName) ?></strong>
-                <span class="role-badge <?= h($role) ?>"><?= h($role) ?></span></span>
-            <span><?= h(date('l, F j, Y')) ?></span>
-        </div>
-    </div>
-<?php endif; ?>
 <main class="container">
+<?php if ($message = take_flash()): ?>
+    <p role="status" class="notice"><?= e($message) ?></p>
+<?php endif; ?>
