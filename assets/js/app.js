@@ -1,4 +1,4 @@
-/* Shared front-end behavior (issue #9). Loaded by includes/footer.php.
+﻿/* Shared front-end behavior (issue #9). Loaded by includes/footer.php.
 
    1. Delete/confirm prompts   <form data-confirm="Delete this?">
    2. Table search and sort    automatic for every <table> inside .table-scroll
@@ -65,7 +65,7 @@
     if (!table.tHead || !table.tHead.rows.length) { return; }
     table.setAttribute("data-sortable", "");
     each(table.tHead.rows[0].cells, function (th, index) {
-      if (th.classList.contains("no-sort") || /^actions?$/i.test(th.textContent.trim())) {
+      if (th.classList.contains("no-sort") || /^(actions?|decision)?$/i.test(th.textContent.trim())) {
         th.classList.add("no-sort");
         return;
       }
