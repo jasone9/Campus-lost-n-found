@@ -1,4 +1,4 @@
-﻿/* Shared front-end behavior (issue #9). Loaded by includes/footer.php.
+/* Shared front-end behavior (issue #9). Loaded by includes/footer.php.
 
    1. Delete/confirm prompts   <form data-confirm="Delete this?">
    2. Table search and sort    automatic for every <table> inside .table-scroll

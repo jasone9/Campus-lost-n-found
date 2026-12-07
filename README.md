@@ -1,4 +1,4 @@
-﻿# Campus Lost and Found
+# Campus Lost and Found
 
 CMPS 3420-01 Database Systems, Fall 2026. Phase 5: database programming and GUI.
 
