@@ -111,10 +111,10 @@ docs/                report sections and screenshots
 
 - [ ] Login for two user groups (regular, staff)
 - [ ] Regular users manage only their own data
-- [ ] Create, read, update and delete work for both groups
+- [x] Create, read, update and delete work for both groups
 - [ ] Report built from aggregate and GROUP BY queries, exportable to PDF
-- [ ] Uses views, stored procedures and triggers
-- [ ] Every table is used, directly or indirectly
+- [x] Uses views, stored procedures and triggers
+- [x] Every table is used, directly or indirectly
 
 ## Final submission
 
